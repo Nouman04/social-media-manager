@@ -70,6 +70,7 @@ app.use("/api/v1/deals", crmRoutes.deals);
 app.use("/api/v1/tickets", crmRoutes.tickets);
 app.use("/api/v1/ticket-categories", crmRoutes.categories);
 app.use("/api/v1/sla-policies", crmRoutes.sla);
+app.use("/api/v1/ai-agent", require("./src/routes/aiAgentRoutes"));
 app.use("/users", userRoutes);
 app.use("/countries", countryRoutes);
 app.use("/plans", planRoutes);
@@ -106,6 +107,9 @@ app.get("/privacy-policy", (req, res) => {
 });
 app.get("/terms-of-service", (req, res) => {
   res.sendFile(path.join(__dirname, "src/public/terms-of-service.html"));
+});
+app.get("/ai-agent-demo", (req, res) => {
+  res.sendFile(path.join(__dirname, "src/public/ai-agent-demo.html"));
 });
 app.get("/data-deletion", (req, res) => {
   res.sendFile(path.join(__dirname, "src/public/data-deletion.html"));

@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Agent Demo — SMM</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1c1e21; --muted: #65676b;
+    --line: #dcdfe3; --blue: #1877f2; --blue-dark: #145dbf;
+    --err-bg: #fdeded; --err-line: #f5c2c0; --err-text: #a4262c;
+    --ok-bg: #edf7ee; --ok-line: #b7dfbb; --ok-text: #1e6c26;
+    --warn-bg: #fff8e6; --warn-line: #f0d68a; --warn-text: #6b5410;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 24px 16px; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 1500px; margin: 0 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+  .card.narrow { max-width: 420px; margin: 40px auto; }
+  h1 { margin: 0 0 4px; font-size: 21px; }
+  h2 { margin: 0 0 4px; font-size: 16px; }
+  .sub { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  label { display: block; font-weight: 600; font-size: 13px; margin: 12px 0 5px; }
+  input, select, textarea {
+    width: 100%; padding: 8px 10px; font-size: 14px; font-family: inherit;
+    border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text);
+  }
+  textarea { resize: vertical; min-height: 60px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid #b9d2ff; outline-offset: -1px; border-color: #6a9bff; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  button {
+    padding: 8px 14px; font-size: 14px; font-weight: 600; font-family: inherit; color: #fff;
+    background: var(--blue); border: 0; border-radius: 7px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: var(--blue-dark); }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  button.full { width: 100%; margin-top: 16px; padding: 10px; }
+  button.ghost { background: none; color: var(--muted); font-weight: 500; padding: 4px 8px; }
+  button.ghost:hover:not(:disabled) { background: #eef0f3; }
+  button.small { padding: 4px 10px; font-size: 12px; }
+  .msg { margin-top: 12px; padding: 9px 12px; border-radius: 8px; display: none; font-size: 13px; }
+  .msg.show { display: block; }
+  .msg.error { background: var(--err-bg); border: 1px solid var(--err-line); color: var(--err-text); }
+  .msg.ok    { background: var(--ok-bg);  border: 1px solid var(--ok-line);  color: var(--ok-text); }
+  .msg.info  { background: #eef4ff; border: 1px solid #c3d7fb; color: #1b4a8f; }
+  .msg.warn  { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); }
+
+  .topbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; margin-bottom: 16px; }
+  .topbar .biz { min-width: 240px; }
+  .topbar .biz label { margin-top: 0; }
+  .who { color: var(--muted); font-size: 13px; }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.2fr); gap: 16px; align-items: start; }
+  @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  .field { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; margin-bottom: 6px; }
+  .field input { padding: 6px 8px; font-size: 13px; }
+  .fixed { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+
+  .chat { height: 460px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #f0f2f5; display: flex; flex-direction: column; gap: 8px; }
+  .bubble { max-width: 80%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; }
+  .bubble.user { align-self: flex-end; background: var(--blue); color: #fff; border-bottom-right-radius: 4px; }
+  .bubble.ai { align-self: flex-start; background: #fff; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .bubble.sys { align-self: center; background: none; color: var(--muted); font-size: 12px; text-align: center; }
+  .bubble.ticket { align-self: center; background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok-text); font-size: 13px; }
+  .bubble.handoff { align-self: center; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); font-size: 13px; }
+  .composer { display: flex; gap: 8px; margin-top: 10px; }
+  .composer input { flex: 1; }
+
+  .inspector { height: 560px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: #fafbfc; }
+  .turn { border-bottom: 2px solid var(--line); padding: 6px 8px; }
+  .turn-title { font-size: 12px; color: var(--muted); font-weight: 600; margin: 2px 0 4px; }
+  details { border: 1px solid var(--line); border-radius: 6px; margin: 4px 0; background: #fff; }
+  summary { cursor: pointer; padding: 5px 8px; font-size: 12px; font-weight: 600; }
+  pre { margin: 0; padding: 8px; font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; border-top: 1px solid var(--line); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; margin-right: 6px; }
+  .tag.llm_request { background: #e3edff; color: #1b4a8f; }
+  .tag.llm_response { background: #efe6ff; color: #5b2bb5; }
+  .tag.tool_call { background: var(--warn-bg); color: var(--warn-text); }
+  .tag.api_response { background: #d9f0dd; color: var(--ok-text); }
+  .tag.api_response.fail { background: var(--err-bg); color: var(--err-text); }
+  .tag.paused, .tag.error { background: var(--err-bg); color: var(--err-text); }
+  .empty { padding: 18px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ── Sign in ─────────────────────────────────────────────────────────── -->
+  <div class="card narrow" id="loginCard">
+    <h1>AI Agent Demo</h1>
+    <p class="sub">Sign in to configure and test your AI agent.</p>
+    <div id="loginStep1">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" placeholder="you@company.com" />
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" />
+      <button class="full" id="btnLogin">Sign in</button>
+    </div>
+    <div id="loginStep2" style="display:none">
+      <label for="code">Verification code</label>
+      <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code from your email" />
+      <button class="full" id="btnVerify">Verify &amp; continue</button>
+    </div>
+    <div id="loginMsg" class="msg"></div>
+  </div>
+
+  <!-- ── App ─────────────────────────────────────────────────────────────── -->
+  <div id="app" style="display:none">
+    <div class="card topbar">
+      <div>
+        <h1>AI Agent — Onboarding &amp; Testing</h1>
+        <div class="who">Signed in as <strong id="whoName"></strong> · <button class="ghost" id="btnLogout">Sign out</button></div>
+      </div>
+      <div class="biz">
+        <label for="business">Business</label>
+        <select id="business"></select>
+      </div>
+    </div>
+
+    <div class="cols">
+      <!-- 1. Business onboarding -->
+      <div class="card">
+        <h2>1. Business setup</h2>
+        <p class="sub">What the AI knows about this business. Saved per business and injected into every AI request.</p>
+        <div class="row">
+          <span class="hint" style="margin:0">Presets:</span>
+          <button class="ghost small" data-preset="dental">Dental Clinic</button>
+          <button class="ghost small" data-preset="ac">AC Repair</button>
+          <button class="ghost small" data-preset="sales">Sales</button>
+        </div>
+        <label for="bName">Business name</label>
+        <input id="bName" placeholder="Smile Dental Care" />
+        <label for="bIndustry">Industry</label>
+        <input id="bIndustry" placeholder="Dental Clinic" />
+        <label for="bDesc">About (services, timings, policies)</label>
+        <textarea id="bDesc" placeholder="Open Mon–Sat 10am–8pm. Services: scaling, fillings, root canal…"></textarea>
+        <label for="bCats">Ticket categories</label>
+        <input id="bCats" placeholder="Appointment Booking, Emergency, Billing Question" />
+        <div class="hint">Comma separated.</div>
+        <label>Required fields</label>
+        <div class="fixed">Always collected: Full name, Phone number</div>
+        <div id="fields"></div>
+        <button class="ghost small" id="btnAddField">+ Add field</button>
+        <button class="full" id="btnSave">Save configuration</button>
+        <div id="cfgMsg" class="msg"></div>
+      </div>
+
+      <!-- 2. Chat simulator -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2>2. Chat simulator</h2>
+          <span>
+            <button class="ghost small" id="btnResume" style="display:none">Resume AI</button>
+            <button class="ghost small" id="btnReset">New chat</button>
+          </span>
+        </div>
+        <p class="sub">Act as a customer. Session: <code id="senderId"></code></p>
+        <div class="chat" id="chat"></div>
+        <div class="composer">
+          <input id="chatInput" placeholder="Type a customer message…" autocomplete="off" />
+          <button id="btnSend">Send</button>
+        </div>
+        <div id="chatMsg" class="msg"></div>
+      </div>
+
+      <!-- 3. Payload inspector -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2>3. Payload inspector</h2>
+          <button class="ghost small" id="btnClearLog">Clear</button>
+        </div>
+        <p class="sub">LLM requests, tool calls and backend responses for each message, newest first.</p>
+        <div class="inspector" id="inspector"><div class="empty">Send a message to see the payloads.</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var API = window.location.origin;
+  var auth = { token: null, user: null };
+  var senderId = newSender();
+  var turnNo = 0;
+  var $ = function (id) { return document.getElementById(id); };
+
+  var PRESETS = {
+    dental: {
+      business_name: 'Smile Dental Care', industry: 'Dental Clinic',
+      description: 'Open Mon–Sat 10am–8pm. Services: checkup, scaling, fillings, root canal, braces. Checkup fee Rs 1500.',
+      ticket_categories: ['Appointment Booking', 'Dental Emergency', 'Billing Question'],
+      required_fields: [
+        { label: 'Symptoms', description: 'What the patient is feeling, e.g. tooth pain, bleeding gums' },
+        { label: 'Preferred date and time', description: 'When the patient wants to come in' }
+      ]
+    },
+    ac: {
+      business_name: 'CoolFix AC Services', industry: 'AC Repair',
+      description: 'Service area: Lahore. Visit charges Rs 1000. Same-day service if booked before 2pm.',
+      ticket_categories: ['Repair Request', 'Installation', 'General Service'],
+      required_fields: [
+        { label: 'Address', description: 'Full address for the technician visit' },
+        { label: 'AC type', description: 'Split, window or inverter, and brand if known' },
+        { label: 'Issue details', description: 'What is wrong, e.g. not cooling, leaking water' }
+      ]
+    },
+    sales: {
+      business_name: 'Urban Threads', industry: 'Online Clothing Store',
+      description: 'Delivery all over Pakistan in 3–5 days. Cash on delivery available.',
+      ticket_categories: ['New Order', 'Order Status', 'Return / Exchange'],
+      required_fields: [
+        { label: 'Product', description: 'Product name or code and size' },
+        { label: 'Delivery address', description: 'Full address with city' }
+      ]
+    }
+  };
+
+  function newSender() { return 'demo-' + Math.random().toString(36).slice(2, 10); }
+  function say(id, text, kind) {
+    var m = $(id);
+    if (!text) { m.className = 'msg'; return; }
+    m.textContent = text;
+    m.className = 'msg show ' + (kind || 'info');
+  }
+  function el(tag, text, cls) {
+    var e = document.createElement(tag);
+    if (text !== undefined && text !== null) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  }
+  function api(method, path, body) {
+    var opts = { method: method, headers: { 'Content-Type': 'application/json' } };
+    if (auth.token) opts.headers.Authorization = 'Bearer ' + auth.token;
+    if (body) opts.body = JSON.stringify(body);
+    return fetch(API + path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (b) {
+        if (r.status === 401) { logout(); throw new Error('Session expired — sign in again.'); }
+        if (!r.ok) throw new Error((b.message || ('Request failed (' + r.status + ')')) + (b.details ? ': ' + b.details.join('; ') : ''));
+        return b;
+      });
+    });
+  }
+  function bizId() { return Number($('business').value); }
+
+  // ── Sign in (shares the session the other demo pages store) ──────────────
+  try {
+    var saved = JSON.parse(sessionStorage.getItem('smm_auth') || 'null');
+    if (saved && saved.token) auth = saved;
+  } catch (e) {}
+
+  $('btnLogin').addEventListener('click', function () {
+    var email = $('email').value.trim(), password = $('password').value;
+    if (!email || !password) { say('loginMsg', 'Enter your email and password.', 'error'); return; }
+    api('POST', '/auth/login', { email: email, password: password })
+      .then(function () {
+        $('loginStep1').style.display = 'none'; $('loginStep2').style.display = 'block';
+        say('loginMsg', 'We emailed a 6-digit code to ' + email + '.', 'info');
+      })
+      .catch(function (e) { say('loginMsg', e.message, 'error'); });
+  });
+  $('btnVerify').addEventListener('click', function () {
+    api('POST', '/auth/verify-2fa', { email: $('email').value.trim(), code: $('code').value.trim() })
+      .then(function (b) {
+        auth = { token: b.token, user: b.user };
+        try { sessionStorage.setItem('smm_auth', JSON.stringify(auth)); } catch (e) {}
+        enterApp();
+      })
+      .catch(function (e) { say('loginMsg', e.message, 'error'); });
+  });
+  function logout() {
+    auth = { token: null, user: null };
+    try { sessionStorage.removeItem('smm_auth'); } catch (e) {}
+    $('app').style.display = 'none'; $('loginCard').style.display = 'block';
+    $('loginStep1').style.display = 'block'; $('loginStep2').style.display = 'none';
+  }
+  $('btnLogout').addEventListener('click', logout);
+
+  function enterApp() {
+    var u = auth.user || {};
+    var list = u.businesses || [];
+    $('whoName').textContent = u.name || u.email || 'you';
+    $('loginCard').style.display = 'none'; $('app').style.display = 'block';
+    var sel = $('business'); sel.innerHTML = '';
+    if (!list.length) {
+      sel.appendChild(el('option', 'No business on this account')); sel.disabled = true;
+      say('cfgMsg', 'This account does not belong to any business.', 'warn');
+      return;
+    }
+    list.forEach(function (b) {
+      var o = el('option', b.name + (b.is_owner ? ' (owner)' : '')); o.value = b.id; sel.appendChild(o);
+    });
+    loadConfig();
+  }
+  $('business').addEventListener('change', function () { loadConfig(); resetChat(); });
+
+  // ── 1. Business setup ─────────────────────────────────────────────────────
+  function addField(f) {
+    f = f || {};
+    var row = el('div', null, 'field');
+    var label = el('input'); label.placeholder = 'Label, e.g. Address'; label.value = f.label || ''; label.className = 'f-label';
+    var desc = el('input'); desc.placeholder = 'Hint for the AI (optional)'; desc.value = f.description || ''; desc.className = 'f-desc';
+    var del = el('button', '✕', 'ghost small'); del.title = 'Remove field';
+    del.addEventListener('click', function () { row.remove(); });
+    row.appendChild(label); row.appendChild(desc); row.appendChild(del);
+    $('fields').appendChild(row);
+  }
+  $('btnAddField').addEventListener('click', function () { addField(); });
+
+  function fillForm(c) {
+    $('bName').value = c.business_name || '';
+    $('bIndustry').value = c.industry || '';
+    $('bDesc').value = c.description || '';
+    $('bCats').value = (c.ticket_categories || []).join(', ');
+    $('fields').innerHTML = '';
+    (c.required_fields || []).forEach(addField);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), function (b) {
+    b.addEventListener('click', function () { fillForm(PRESETS[b.dataset.preset]); say('cfgMsg', 'Preset loaded — click Save to use it.', 'info'); });
+  });
+
+  function loadConfig() {
+    say('cfgMsg');
+    api('GET', '/api/v1/ai-agent/config?business_id=' + bizId())
+      .then(function (b) {
+        if (b.data) fillForm(b.data);
+        else { fillForm({}); say('cfgMsg', 'No AI configuration yet — pick a preset or fill the form, then Save.', 'info'); }
+      })
+      .catch(function (e) { say('cfgMsg', e.message, 'error'); });
+  }
+
+  $('btnSave').addEventListener('click', function () {
+    var fields = Array.prototype.map.call(document.querySelectorAll('#fields .field'), function (r) {
+      return { label: r.querySelector('.f-label').value.trim(), description: r.querySelector('.f-desc').value.trim() };
+    }).filter(function (f) { return f.label; });
+    var body = {
+      business_id: bizId(),
+      business_name: $('bName').value.trim(),
+      industry: $('bIndustry').value.trim(),
+      description: $('bDesc').value.trim(),
+      ticket_categories: $('bCats').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+      required_fields: fields
+    };
+    $('btnSave').disabled = true;
+    api('PUT', '/api/v1/ai-agent/config', body)
+      .then(function (b) { fillForm(b.data); say('cfgMsg', 'Saved. The next chat message uses this configuration.', 'ok'); })
+      .catch(function (e) { say('cfgMsg', e.message, 'error'); })
+      .then(function () { $('btnSave').disabled = false; });
+  });
+
+  // ── 2. Chat simulator ─────────────────────────────────────────────────────
+  function bubble(text, cls) {
+    var b = el('div', text, 'bubble ' + cls);
+    $('chat').appendChild(b);
+    $('chat').scrollTop = $('chat').scrollHeight;
+    return b;
+  }
+  function setPaused(paused) { $('btnResume').style.display = paused ? 'inline-block' : 'none'; }
+
+  function resetChat() {
+    var old = senderId;
+    senderId = newSender();
+    $('senderId').textContent = senderId;
+    $('chat').innerHTML = '';
+    setPaused(false);
+    say('chatMsg');
+    bubble('New conversation started.', 'sys');
+    if (bizId()) api('POST', '/api/v1/ai-agent/reset', { business_id: bizId(), sender_id: old }).catch(function () {});
+  }
+  $('btnReset').addEventListener('click', resetChat);
+
+  $('btnResume').addEventListener('click', function () {
+    api('POST', '/api/v1/ai-agent/resume', { business_id: bizId(), sender_id: senderId })
+      .then(function () { setPaused(false); bubble('AI auto-reply resumed.', 'sys'); })
+      .catch(function (e) { say('chatMsg', e.message, 'error'); });
+  });
+
+  function send() {
+    var text = $('chatInput').value.trim();
+    if (!text) return;
+    $('chatInput').value = '';
+    say('chatMsg');
+    bubble(text, 'user');
+    var typing = bubble('AI is typing…', 'sys');
+    $('btnSend').disabled = true;
+    api('POST', '/api/v1/ai-agent/chat', { business_id: bizId(), sender_id: senderId, message: text })
+      .then(function (b) {
+        var d = b.data;
+        logTurn(text, d.trace);
+        if (d.ticket) bubble('🎫 Ticket created: ' + d.ticket.ticket_number + ' (' + d.ticket.priority + ')', 'ticket');
+        if (d.reply) bubble(d.reply, 'ai');
+        if (d.paused) bubble('⏸ AI paused — handed to a human' + (d.handoff_reason ? ': ' + d.handoff_reason : '') + '. Messages are saved but not auto-answered.', 'handoff');
+        setPaused(d.paused);
+      })
+      .catch(function (e) { say('chatMsg', e.message, 'error'); logTurn(text, [{ type: 'error', payload: { message: e.message } }]); })
+      .then(function () { typing.remove(); $('btnSend').disabled = false; $('chatInput').focus(); });
+  }
+  $('btnSend').addEventListener('click', send);
+  $('chatInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
+
+  // ── 3. Payload inspector ──────────────────────────────────────────────────
+  var LABEL = {
+    llm_request: 'Request → LLM', llm_response: 'LLM response', tool_call: 'Tool call',
+    api_response: 'Backend API response', paused: 'AI paused (handoff)', error: 'Error'
+  };
+  function logTurn(text, trace) {
+    var box = $('inspector');
+    if (!turnNo) box.innerHTML = '';
+    turnNo++;
+    var turn = el('div', null, 'turn');
+    turn.appendChild(el('div', '#' + turnNo + ' · "' + (text.length > 60 ? text.slice(0, 60) + '…' : text) + '"', 'turn-title'));
+    (trace || []).forEach(function (t) {
+      var d = el('details');
+      // The full LLM request is long (system prompt + history); keep it folded.
+      if (t.type !== 'llm_request') d.open = true;
+      var s = el('summary');
+      var failed = t.type === 'api_response' && t.payload && t.payload.success === false;
+      s.appendChild(el('span', LABEL[t.type] || t.type, 'tag ' + t.type + (failed ? ' fail' : '')));
+      if (t.name) s.appendChild(document.createTextNode(t.name));
+      d.appendChild(s);
+      d.appendChild(el('pre', JSON.stringify(t.payload, null, 2)));
+      turn.appendChild(d);
+    });
+    box.insertBefore(turn, box.firstChild);
+  }
+  $('btnClearLog').addEventListener('click', function () {
+    turnNo = 0;
+    $('inspector').innerHTML = '<div class="empty">Send a message to see the payloads.</div>';
+  });
+
+  $('senderId').textContent = senderId;
+  if (auth.token) enterApp();
+})();
+</script>
+</body>
+</html>
