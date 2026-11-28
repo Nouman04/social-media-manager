@@ -25,6 +25,10 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.TEXT,
       allowNull: true,
     },
+    // Workspace settings
+    timezone: { type: DataTypes.STRING(64), allowNull: true },
+    currency: { type: DataTypes.STRING(3), allowNull: true },
+    business_hours: { type: DataTypes.JSON, allowNull: true },
     country_id: {
       type: DataTypes.INTEGER,
       allowNull: true,

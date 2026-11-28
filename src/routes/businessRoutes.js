@@ -34,8 +34,15 @@ router.delete('/business-socials/:id/sync', businessController.unsyncSocialNumbe
 router.post('/', businessController.createBusiness);
 router.get('/', businessController.getBusinesses);
 router.get('/:businessId/social-numbers', businessController.getSocialNumbersByBusiness);
-router.get('/:id/profile', businessController.getBusinessProfile);
-router.patch('/:id/profile', businessController.updateBusinessProfile);
+// Settings → Workspace (:id = business id or uuid). Old handlers kept in businessController, unused.
+// router.get('/:id/profile', businessController.getBusinessProfile);
+// router.patch('/:id/profile', businessController.updateBusinessProfile);
+const authenticate = require('../middleware/authenticate');
+const workspace = require('../controllers/workspaceController');
+const settings = require('../controllers/settingsController');
+router.get('/:id/profile', authenticate, workspace.getProfile);
+router.patch('/:id/profile', authenticate, workspace.updateProfile);
+router.post('/:id/logo', authenticate, settings.imageUpload(workspace.LOGO_DIR), workspace.uploadLogo);
 router.get('/:id', businessController.getBusinessById);
 router.put('/:id', businessController.updateBusiness);
 router.delete('/:id', businessController.deleteBusiness);

@@ -51,6 +51,15 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: true,
     },
+    // Settings → Security (migrations/20261128000000-settings-sessions-notifications.js)
+    two_factor_enabled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+    },
+    pending_email: { type: DataTypes.STRING, allowNull: true },
+    email_change_code: { type: DataTypes.STRING(6), allowNull: true },
+    email_change_expires_at: { type: DataTypes.DATE, allowNull: true },
     authentication_code: {
       type: DataTypes.STRING,
       allowNull: true,

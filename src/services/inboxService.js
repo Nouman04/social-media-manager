@@ -496,6 +496,19 @@ const updateConversation = async (conv, userId, changes) => {
       id: conv.id, status: item.status, assigned_to: item.assigned_to, tags: item.tags, snoozed_until: item.snoozed_until,
     });
   }
+  if (set.assigned_to) {
+    const notifications = require('./notificationService');
+    notifications.safe(notifications.notify({
+      type: 'conversation.assigned',
+      businessId: conv.business_id,
+      userIds: [set.assigned_to],
+      title: `Conversation with ${item.contact?.name || item.contact?.identifier || 'a customer'} was assigned to you`,
+      body: item.last_message?.text || null,
+      link: `/inbox?conversation=${conv.id}`,
+      data: { conversation_id: conv.id, channel: item.channel },
+      actorId: userId,
+    }), 'conversation.assigned');
+  }
   return item;
 };
 
@@ -515,6 +528,19 @@ const addNote = async (conv, userId, { text, mentions = [] }) => {
   const note = await ConversationNote.create({ conversation_id: conv.id, user_id: userId, text, mentions: unique });
   const full = await ConversationNote.findByPk(note.id, { include: [{ model: User, as: 'author', attributes: ['id', 'name', 'avatar'] }] });
   realtime.emitToBusiness(conv.business_id, 'conversation:note', { conversation_id: conv.id, note: full, mentions: unique });
+  if (unique.length) {
+    const notifications = require('./notificationService');
+    notifications.safe(notifications.notify({
+      type: 'mention',
+      businessId: conv.business_id,
+      userIds: unique,
+      title: `${full.author?.name || 'Someone'} mentioned you in a note`,
+      body: text,
+      link: `/inbox?conversation=${conv.id}`,
+      data: { conversation_id: conv.id, note_id: full.id },
+      actorId: userId,
+    }), 'mention');
+  }
   return full;
 };
 

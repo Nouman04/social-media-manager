@@ -1025,6 +1025,14 @@ const whatsappService = {
         : { business_id: detail.business_id, waba_id: wabaId, name: message_template_name };
 
       await WhatsappTemplate.update(updateFields, { where: whereClause });
+      const notifications = require('./notificationService');
+      notifications.safe(notifications.notifyMembersWith(detail.business_id, ['templates.view'], {
+        type: 'template.status_changed',
+        title: `Template "${message_template_name}" is now ${String(event).toLowerCase()}`,
+        body: reason || null,
+        link: '/templates',
+        data: { template_name: message_template_name, status: event, reason: reason || null },
+      }), 'template.status_changed');
     } catch (dbErr) {
       console.error(`[whatsappService._handleTemplateStatusUpdate] DB error:`, dbErr.message);
     }

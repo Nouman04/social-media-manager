@@ -1,8 +1,8 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { User, Profile, Business, BusinessUser } = require('../../models');
-const { getRolesAndPermissions } = require('../helpers/rbacHelper');
 const { send2FACodeEmail } = require('../helpers/mailService');
+const sessions = require('../services/sessionService');
 const {
   signup2FASchema,
   verifyEmailSchema,
@@ -160,6 +160,17 @@ module.exports = {
         return res.status(400).json({ success: false, message: "Invalid credentials" });
       }
 
+      // 2FA switched off in Settings → Security: sign in straight away.
+      if (!user.two_factor_enabled) {
+        const { token } = await sessions.issue(user, req);
+        return res.status(200).json({
+          success: true,
+          requires2FA: false,
+          message: "Login successful",
+          ...(await sessions.authPayload(user, token)),
+        });
+      }
+
       const code = generate6DigitCode();
       const codeExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
@@ -216,40 +227,12 @@ module.exports = {
         code_expired_at: null,
       });
 
-      const token = jwt.sign(
-        { id: user.id, email: user.email },
-        process.env.NODE_SECRET_KEY || 'smm_secret_key',
-        { expiresIn: '24h' }
-      );
-
-      // Memberships live on the pivot now — return every business the user is
-      // still an active member of.
-      const memberships = await BusinessUser.findAll({
-        where: { user_id: user.id, is_active: true },
-        include: [{ model: Business, as: 'business', attributes: ['id', 'name', 'is_active'] }],
-      });
-
-      const { roles, all_permissions } = await getRolesAndPermissions(user.id);
-
+      // Session-backed token + user, businesses, active business, roles and flat permissions.
+      const { token } = await sessions.issue(user, req);
       return res.status(200).json({
         success: true,
         message: "2FA verification successful",
-        token: token,
-        user: {
-          id: user.id,
-          uuid: user.uuid,
-          name: user.name,
-          email: user.email,
-          status: user.status,
-          roles,
-          permissions: all_permissions,
-          businesses: memberships.map((m) => ({
-            id: m.business?.id,
-            name: m.business?.name,
-            is_active: m.business?.is_active,
-            is_owner: m.is_owner,
-          })),
-        },
+        ...(await sessions.authPayload(user, token)),
       });
     } catch (err) {
       console.error("[twoFactorAuthController.verify2FA] Error:", err);

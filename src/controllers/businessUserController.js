@@ -2,10 +2,10 @@
 
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
 const { User, Business, BusinessUser, Subscription, Plan, PlanFeature, sequelize } = require('../../models');
 const { sendInvitationEmail } = require('../helpers/mailService');
-const { getRolesAndPermissions } = require('../helpers/rbacHelper');
+const sessions = require('../services/sessionService');
+const notifications = require('../services/notificationService');
 const {
   inviteUserSchema,
   acceptInvitationSchema,
@@ -292,32 +292,24 @@ module.exports = {
         include: [{ model: Business, as: 'business', attributes: ['id', 'name', 'is_active'] }],
       });
 
-      const jwtToken = jwt.sign(
-        { id: user.id, email: user.email },
-        process.env.NODE_SECRET_KEY || 'smm_secret_key',
-        { expiresIn: '24h' }
-      );
+      // Tell each business's owners/admins that the new member is in.
+      for (const m of memberships) {
+        if (!m.business) continue;
+        notifications.notifyBusinessAdmins(m.business.id, {
+          type: 'team.member_joined',
+          title: `${user.name || user.email} joined ${m.business.name}`,
+          link: '/settings/team',
+          data: { user_id: user.id },
+          actorId: user.id,
+        }).catch((e) => console.warn('[acceptInvitation] notify failed:', e.message));
+      }
 
-      const { roles, all_permissions } = await getRolesAndPermissions(user.id);
-
+      // Session-backed token + the same login payload as /auth/verify-2fa.
+      const { token: jwtToken } = await sessions.issue(user, req);
       return res.status(200).json({
         success: true,
         message: 'Invitation accepted. Your account is now active and verified.',
-        token: jwtToken,
-        user: {
-          id: user.id,
-          uuid: user.uuid,
-          name: user.name,
-          email: user.email,
-          status: user.status,
-          roles,
-          permissions: all_permissions,
-          businesses: memberships.map((m) => ({
-            id: m.business?.id,
-            name: m.business?.name,
-            is_owner: m.is_owner,
-          })),
-        },
+        ...(await sessions.authPayload(user, jwtToken)),
       });
     } catch (err) {
       return fail(res, err, 'acceptInvitation');

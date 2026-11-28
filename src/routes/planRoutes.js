@@ -13,10 +13,14 @@ router.use((req, res, next) => {
 });
 
 // ─── Plans CRUD ──────────────────────────────────────────────────────────────
-router.post('/', planController.createPlan);
+// Plans are platform-wide: only a Super Admin may change them; anyone can read them (pricing).
+const authenticate = require('../middleware/authenticate');
+const requireSuperAdmin = require('../middleware/requireSuperAdmin');
+const adminOnly = [authenticate, requireSuperAdmin];
+router.post('/', ...adminOnly, planController.createPlan);
 router.get('/', planController.getPlans);
 router.get('/:uuid', planController.getPlanById);
-router.put('/:uuid', planController.updatePlan);
-router.delete('/:uuid', planController.deletePlan);
+router.put('/:uuid', ...adminOnly, planController.updatePlan);
+router.delete('/:uuid', ...adminOnly, planController.deletePlan);
 
 module.exports = router;

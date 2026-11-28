@@ -7,6 +7,7 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "test": "echo \"Error: no test specified\" && exit 1",
+    "test:settings": "node test/settings-notifications.api.test.js",
     "make:migration": "npx sequelize-cli migration:generate --migrations-path migrations --name",
     "migrate:one": "npx sequelize-cli db:migrate --config config/config.js --migrations-path migrations --name",
     "migrate:all": "npx sequelize-cli db:migrate --config config/config.js --migrations-path migrations",
