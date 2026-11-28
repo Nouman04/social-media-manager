@@ -301,6 +301,13 @@ const messengerService = {
   deleteAccount: async (businessId, accountId = null) => {
     const detail = await getTenantCredentials(businessId, accountId);
     await detail.destroy();
+    const notifications = require('./notificationService');
+    notifications.safe(notifications.notifyBusinessAdmins(businessId, {
+      type: 'channel.disconnected',
+      title: `Facebook Page ${detail.page_name || detail.page_id} was disconnected`,
+      link: '/settings/channels',
+      data: { channel: 'messenger', account_id: detail.id },
+    }), 'channel.disconnected');
     return { business_id: businessId, account_id: detail.id, page_id: detail.page_id, disconnected: true };
   },
 

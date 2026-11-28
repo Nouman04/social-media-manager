@@ -64,6 +64,7 @@ app.use("/api/v1/posts", socialPostRoutes);
 app.use("/api/v1/inbox", require("./src/routes/inboxRoutes"));
 app.use("/api/v1/tags", require("./src/routes/tagRoutes"));
 app.use("/api/v1/dashboard", require("./src/routes/dashboardRoutes"));
+app.use("/api/v1/notifications", require("./src/routes/notificationRoutes"));
 const crmRoutes = require("./src/routes/crmRoutes");
 app.use("/api/v1/pipeline", crmRoutes.pipeline);
 app.use("/api/v1/deals", crmRoutes.deals);
@@ -137,6 +138,12 @@ const { refreshSla } = require("./src/services/ticketService");
 setInterval(() => refreshSla()
   .then(n => n && console.log(`[tickets] SLA updated on ${n} ticket(s)`))
   .catch(err => console.warn("[tickets] SLA job failed:", err.message)), 60 * 1000);
+
+// Notifications older than 90 days are deleted once a day.
+const { cleanup: cleanupNotifications } = require("./src/services/notificationService");
+setInterval(() => cleanupNotifications()
+  .then(n => n && console.log(`[notifications] removed ${n} old notification(s)`))
+  .catch(err => console.warn("[notifications] cleanup failed:", err.message)), 24 * 60 * 60 * 1000);
 
 // Snoozed inbox conversations reopen at snoozed_until.
 const { wakeSnoozed } = require("./src/services/inboxService");

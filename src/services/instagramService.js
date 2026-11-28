@@ -392,6 +392,13 @@ const instagramService = {
   deleteAccount: async (businessId, accountId = null) => {
     const detail = await getTenantCredentials(businessId, accountId);
     await detail.destroy();
+    const notifications = require('./notificationService');
+    notifications.safe(notifications.notifyBusinessAdmins(businessId, {
+      type: 'channel.disconnected',
+      title: `Instagram account ${detail.username ? '@' + detail.username : detail.ig_user_id} was disconnected`,
+      link: '/settings/channels',
+      data: { channel: 'instagram', account_id: detail.id },
+    }), 'channel.disconnected');
     return { business_id: businessId, account_id: detail.id, ig_user_id: detail.ig_user_id, disconnected: true };
   },
 

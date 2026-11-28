@@ -61,6 +61,22 @@ const dealByUuid = async (businessId, uuid, options = {}) => {
 
 const loadDeal = async (id) => formatDeal(await Deal.findByPk(id, { include: dealInclude }));
 
+/** deal.assigned → the owner (not when they own a deal they created themselves). */
+const notifyOwner = (deal, actorId) => {
+  if (!deal.owner_id) return;
+  const notifications = require('./notificationService');
+  notifications.safe(notifications.notify({
+    type: 'deal.assigned',
+    businessId: deal.business_id,
+    userIds: [deal.owner_id],
+    title: `Deal "${deal.title}" was assigned to you`,
+    body: `${deal.value} ${String(deal.currency).toUpperCase()} · ${deal.stage?.name || ''}`,
+    link: `/pipeline?deal=${deal.uuid}`,
+    data: { deal_uuid: deal.uuid },
+    actorId,
+  }), 'deal.assigned');
+};
+
 const statusFor = (stage) => stage.type; // open | won | lost
 const closeFields = (stage, lostReason) => ({
   status: statusFor(stage),
@@ -224,6 +240,7 @@ const createDeal = async (businessId, userId, body) => {
 
   const full = await loadDeal(deal.id);
   realtime.emitToBusiness(businessId, 'deal:created', full);
+  notifyOwner(full, userId);
   return full;
 };
 
@@ -256,6 +273,7 @@ const updateDeal = async (businessId, userId, uuid, body) => {
   });
   const full = await loadDeal(deal.id);
   realtime.emitToBusiness(businessId, 'deal:updated', full);
+  if (changes.owner_id) notifyOwner(full, userId);
   return full;
 };
 

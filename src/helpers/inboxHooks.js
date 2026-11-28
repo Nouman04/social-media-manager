@@ -9,6 +9,29 @@ const realtime = require('./realtime');
  *
  * Never throws: a failure here must not lose the message that was just saved.
  */
+/**
+ * message.inbound: to the assignee, or everyone with inbox.view when unassigned.
+ * One unread notification per conversation (group_key), refreshed on each message.
+ */
+const notifyInbound = async (msg) => {
+  const { Conversation } = require('../../models');
+  const conv = await Conversation.findByPk(msg.conversation_id, { attributes: ['id', 'business_id', 'assigned_to', 'contact_name', 'contact_identifier'] });
+  if (!conv) return;
+  const notifications = require('../services/notificationService');
+  const p = msg.payload || {};
+  const text = p.text?.body ?? p.message?.text ?? p[msg.message_type]?.caption ?? (msg.message_type !== 'text' ? `[${msg.message_type}]` : null);
+  const n = {
+    type: 'message.inbound',
+    title: `New message from ${conv.contact_name || conv.contact_identifier || 'a customer'}`,
+    body: text,
+    link: `/inbox?conversation=${conv.id}`,
+    data: { conversation_id: conv.id, message_id: msg.id },
+    groupKey: `conversation:${conv.id}`,
+  };
+  if (conv.assigned_to) await notifications.notify({ ...n, businessId: conv.business_id, userIds: [conv.assigned_to] });
+  else await notifications.notifyMembersWith(conv.business_id, ['inbox.view'], n);
+};
+
 const register = (db) => {
   const { Conversation } = db;
 
@@ -26,6 +49,7 @@ const register = (db) => {
       );
 
       if (inbound) {
+        notifyInbound(msg).catch((e) => console.warn('[inboxHooks] message.inbound notify failed:', e.message));
         const [reopened] = await Conversation.update(
           { status: 'open', snoozed_until: null },
           { where: { ...where, status: ['resolved', 'snoozed'] }, ...tx }

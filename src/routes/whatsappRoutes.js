@@ -61,7 +61,7 @@ router.use(authenticate);
  * Dashboard widget: status, quality rating, tier and 24h limit used.
  * refresh=true re-reads quality/tier from Meta first.
  */
-router.get('/number-health', require('../middleware/authorizeBusiness'), require('../controllers/dashboardController').numberHealth);
+router.get('/number-health', require('../middleware/authorizeBusiness'), require('../middleware/requirePermission')('dashboard.view', 'channels.view'), require('../controllers/dashboardController').numberHealth);
 
 /**
  * GET /api/v1/whatsapp/verify-credentials?phone_number_id=&access_token=

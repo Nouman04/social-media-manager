@@ -54,11 +54,23 @@ const addInterval = (start, interval) => {
   return end;
 };
 
-/** Fire-and-forget: notify the requester by email + socket to the business room. */
+/**
+ * Fire-and-forget: socket to the business room + an in-app notification (and
+ * email, per the requester's preferences) of type subscription_request.<status>.
+ */
 const notifyRequester = async (request, event, subject, text) => {
   realtime.emitToBusiness(request.business_id, event, { id: request.id, status: request.status });
-  const requester = request.requester || (request.requested_by && await User.findByPk(request.requested_by, { attributes: ['email'] }));
-  if (requester?.email) sendNotificationEmail(requester.email, subject, text);
+  const notifications = require('../services/notificationService');
+  await notifications.notify({
+    type: event.replace(':', '.'), // subscription_request:approved → subscription_request.approved
+    businessId: request.business_id,
+    userIds: [request.requested_by],
+    title: subject,
+    body: text,
+    link: '/settings/billing',
+    data: { request_id: request.id, status: request.status },
+    actorId: request.reviewed_by,
+  });
 };
 
 /**
@@ -79,12 +91,20 @@ const closeRequestOnSubscription = async (request, { action, toStatus, actorId, 
   });
 };
 
-const notifySuperAdmins = async (subject, text) => {
-  const admins = await User.findAll({
-    attributes: ['email'],
-    include: [{ model: Role, as: 'roles', where: { name: 'super_admin' }, attributes: [], through: { attributes: [] } }],
+/** subscription_request.created → every Super Admin (in-app + email per their preferences). */
+const notifySuperAdmins = async (subject, text, request) => {
+  const notifications = require('../services/notificationService');
+  const permissions = require('../services/permissionService');
+  await notifications.notify({
+    type: 'subscription_request.created',
+    businessId: request?.business_id || null,
+    userIds: await permissions.superAdminIds(),
+    title: subject,
+    body: text,
+    link: '/admin/subscription-requests',
+    data: request ? { request_id: request.id } : null,
+    actorId: request?.requested_by || null,
   });
-  admins.forEach(a => a.email && sendNotificationEmail(a.email, subject, text));
 };
 
 module.exports = {
@@ -185,7 +205,8 @@ module.exports = {
       }
       notifySuperAdmins(
         updated ? 'Subscription request updated' : 'New subscription request',
-        `${data.business?.name} ${updated ? 'updated its pending request to' : 'requested'} the "${plan.name}" plan (request #${data.id}).`
+        `${data.business?.name} ${updated ? 'updated its pending request to' : 'requested'} the "${plan.name}" plan (request #${data.id}).`,
+        data
       ).catch(e => console.warn('[subscriptionRequest] admin notify failed:', e.message));
 
       return res.status(updated ? 200 : 201).json({

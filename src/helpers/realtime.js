@@ -27,8 +27,26 @@ const init = (httpServer, options = {}) => {
     ...options,
   });
 
-  io.on('connection', (socket) => {
+  io.on('connection', async (socket) => {
     console.log(`[realtime] client connected: ${socket.id}`);
+
+    // Personal room `user:<id>` for notifications / permission updates. Joined
+    // only with a valid JWT (and live session): io({ auth: { token } }) or
+    // ?token= in the handshake query.
+    try {
+      const token = socket.handshake.auth?.token || socket.handshake.query?.token;
+      if (token) {
+        const { verifyToken } = require('../services/sessionService');
+        const auth = await verifyToken(String(token).replace(/^Bearer\s+/i, ''));
+        if (auth) {
+          socket.data.userId = auth.userId;
+          socket.join(`user:${auth.userId}`);
+          socket.emit('joined', { room: `user:${auth.userId}` });
+        }
+      }
+    } catch (err) {
+      console.warn('[realtime] token check failed:', err.message);
+    }
 
     // The client tells us which business inbox it is watching.
     socket.on('join', (payload) => {
@@ -68,6 +86,12 @@ const emitToBusiness = (businessId, event, payload) => {
   io.to(`business:${businessId}`).emit(event, payload);
 };
 
+/** Push an event to every open app of one user (room `user:<id>`). */
+const emitToUser = (userId, event, payload) => {
+  if (!io || !userId) return;
+  io.to(`user:${userId}`).emit(event, payload);
+};
+
 const getIo = () => io;
 
-module.exports = { init, emitToBusiness, getIo };
+module.exports = { init, emitToBusiness, emitToUser, getIo };

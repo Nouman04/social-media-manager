@@ -26,6 +26,21 @@ const ticketInclude = [
   { model: Tag, as: 'tags', attributes: ['id', 'uuid', 'name', 'color'], through: { attributes: [] } },
 ];
 
+// Lazy: notificationService → permissionService → realtime would otherwise load during models setup.
+const notifications = () => require('./notificationService');
+
+/** ticket.assigned → the assignee (not when they assigned it to themselves). */
+const notifyAssigned = (ticket, actorId) => notifications().safe(notifications().notify({
+  type: 'ticket.assigned',
+  businessId: ticket.business_id,
+  userIds: [ticket.assignee_id],
+  title: `Ticket ${ticket.number} was assigned to you`,
+  body: ticket.subject,
+  link: `/tickets/${ticket.uuid}`,
+  data: { ticket_uuid: ticket.uuid, number: ticket.number, priority: ticket.priority },
+  actorId,
+}), 'ticket.assigned');
+
 const ticketByUuid = async (businessId, uuid, options = {}) => {
   const ticket = await Ticket.findOne({ where: { uuid: requireUuid(uuid), business_id: businessId }, ...options });
   if (!ticket) throw httpError(404, 'Ticket not found');
@@ -129,6 +144,7 @@ const createTicket = async (businessId, userId, body) => {
 
   const full = await load(ticket.id);
   realtime.emitToBusiness(businessId, 'ticket:created', full);
+  if (full.assignee_id) notifyAssigned(full, userId);
   return full;
 };
 
@@ -261,6 +277,7 @@ const updateTicket = async (businessId, userId, uuid, body) => {
 
   const full = await load(ticket.id);
   if (events.length) realtime.emitToBusiness(businessId, 'ticket:updated', full);
+  if (set.assignee_id) notifyAssigned(full, userId);
   return full;
 };
 
@@ -322,6 +339,17 @@ const refreshSla = async () => {
     if (patch.sla_status === 'breached') {
       await TicketEvent.create({ ticket_id: t.id, type: 'sla_breached', from_value: null, to_value: { resolution_due_at: t.resolution_due_at } });
       realtime.emitToBusiness(t.business_id, 'ticket:sla_breached', { uuid: t.uuid, number: t.number, assignee_id: t.assignee_id });
+      // Assignee + admins.
+      const recipients = [...(await require('./permissionService').admins(t.business_id)), t.assignee_id];
+      notifications().safe(notifications().notify({
+        type: 'ticket.sla_breached',
+        businessId: t.business_id,
+        userIds: recipients,
+        title: `SLA breached on ${t.number}: ${t.subject}`,
+        body: `Resolution was due ${new Date(t.resolution_due_at).toISOString()}`,
+        link: `/tickets/${t.uuid}`,
+        data: { ticket_uuid: t.uuid, number: t.number },
+      }), 'ticket.sla_breached');
     }
     realtime.emitToBusiness(t.business_id, 'ticket:updated', { uuid: t.uuid, sla_status: t.sla_status });
   }
