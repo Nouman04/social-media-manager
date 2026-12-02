@@ -146,6 +146,29 @@
         <div class="fixed">Always collected: Full name, Phone number</div>
         <div id="fields"></div>
         <button class="ghost small" id="btnAddField">+ Add field</button>
+
+        <details id="n8nBox" style="padding:8px 10px;margin-top:14px">
+          <summary style="cursor:pointer;font-weight:600;font-size:13px">Booking system via n8n (optional)</summary>
+          <p class="hint">Lets the AI check free slots and book / cancel in your own system through an n8n workflow. Leave the URL empty to skip.</p>
+          <label for="nUrl">n8n webhook URL (Production URL)</label>
+          <input id="nUrl" placeholder="https://your-n8n.example.com/webhook/smm-bookings" />
+          <label for="nSecret">Secret key</label>
+          <div class="row" style="flex-wrap:nowrap">
+            <input id="nSecret" type="password" autocomplete="new-password" placeholder="At least 16 characters" />
+            <button class="ghost small" id="btnGenSecret" type="button">Generate</button>
+          </div>
+          <div class="hint" id="nSecretHint">In n8n: Webhook node → Authentication: Header Auth → Name <code>X-SMM-Secret</code>, Value = this key.</div>
+          <label>What the AI may do</label>
+          <div id="nActions">
+            <label style="font-weight:400;margin:4px 0"><input type="checkbox" value="check_availability" style="width:auto" checked /> Check free slots</label>
+            <label style="font-weight:400;margin:4px 0"><input type="checkbox" value="create_booking" style="width:auto" /> Create a booking (after the customer confirms)</label>
+            <label style="font-weight:400;margin:4px 0"><input type="checkbox" value="get_my_bookings" style="width:auto" checked /> Show the customer their bookings</label>
+            <label style="font-weight:400;margin:4px 0"><input type="checkbox" value="cancel_booking" style="width:auto" /> Cancel a booking (after the customer confirms)</label>
+          </div>
+          <button class="ghost small" id="btnN8nTest" type="button" style="margin-top:8px">Test connection</button>
+          <div id="n8nMsg" class="msg"></div>
+        </details>
+
         <button class="full" id="btnSave">Save configuration</button>
         <div id="cfgMsg" class="msg"></div>
       </div>
@@ -320,6 +343,51 @@
     $('fields').innerHTML = '';
     (c.required_fields || []).forEach(addField);
   }
+
+  // ── Optional n8n booking system ───────────────────────────────────────────
+  var n8nSaved = false; // is a connection saved for this business?
+  function fillN8n(c) {
+    n8nSaved = !!c.n8n_webhook_url;
+    $('nUrl').value = c.n8n_webhook_url || '';
+    $('nSecret').value = '';
+    $('nSecret').type = 'password';
+    $('nSecret').placeholder = c.n8n_secret_set ? 'Saved — leave empty to keep it' : 'At least 16 characters';
+    var acts = c.n8n_actions || ['check_availability', 'get_my_bookings'];
+    Array.prototype.forEach.call(document.querySelectorAll('#nActions input'), function (cb) { cb.checked = acts.indexOf(cb.value) !== -1; });
+    if (n8nSaved) $('n8nBox').open = true;
+    say('n8nMsg');
+  }
+  /** The `n8n` part of the save request: omitted, null (disconnect) or the settings. */
+  function n8nBody() {
+    var url = $('nUrl').value.trim();
+    if (!url) return n8nSaved ? null : undefined;
+    return {
+      webhook_url: url,
+      secret: $('nSecret').value.trim(),
+      actions: Array.prototype.filter.call(document.querySelectorAll('#nActions input'), function (cb) { return cb.checked; })
+        .map(function (cb) { return cb.value; })
+    };
+  }
+  $('btnGenSecret').addEventListener('click', function () {
+    var bytes = new Uint8Array(24);
+    window.crypto.getRandomValues(bytes);
+    $('nSecret').value = Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    $('nSecret').type = 'text'; // shown once so it can be copied into n8n
+    say('n8nMsg', 'Copy this key into n8n (Header Auth value), then Save. It is not shown again after saving.', 'info');
+  });
+  $('btnN8nTest').addEventListener('click', function () {
+    if (!n8nSaved) { say('n8nMsg', 'Save the configuration first, then test.', 'info'); return; }
+    $('btnN8nTest').disabled = true;
+    say('n8nMsg', 'Calling n8n…', 'info');
+    api('POST', '/api/v1/ai-agent/n8n/test', { business_id: bizId() })
+      .then(function (b) {
+        var r = b.data;
+        if (r.ok) say('n8nMsg', 'Connected ✓ n8n answered in ' + r.latency_ms + ' ms.', 'ok');
+        else say('n8nMsg', 'n8n answered but said: ' + r.error, 'error');
+      })
+      .catch(function (e) { say('n8nMsg', e.message, 'error'); })
+      .then(function () { $('btnN8nTest').disabled = false; });
+  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), function (b) {
     b.addEventListener('click', function () { fillForm(PRESETS[b.dataset.preset]); say('cfgMsg', 'Preset loaded — click Save to use it.', 'info'); });
   });
@@ -328,8 +396,8 @@
     say('cfgMsg');
     api('GET', '/api/v1/ai-agent/config?business_id=' + bizId())
       .then(function (b) {
-        if (b.data) fillForm(b.data);
-        else { fillForm({}); say('cfgMsg', 'No AI configuration yet — pick a preset or fill the form, then Save.', 'info'); }
+        if (b.data) { fillForm(b.data); fillN8n(b.data); }
+        else { fillForm({}); fillN8n({}); say('cfgMsg', 'No AI configuration yet — pick a preset or fill the form, then Save.', 'info'); }
       })
       .catch(function (e) { say('cfgMsg', e.message, 'error'); });
   }
@@ -346,9 +414,11 @@
       ticket_categories: $('bCats').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
       required_fields: fields
     };
+    var n8n = n8nBody();
+    if (n8n !== undefined) body.n8n = n8n;
     $('btnSave').disabled = true;
     api('PUT', '/api/v1/ai-agent/config', body)
-      .then(function (b) { fillForm(b.data); say('cfgMsg', 'Saved. The next chat message uses this configuration.', 'ok'); })
+      .then(function (b) { fillForm(b.data); fillN8n(b.data); say('cfgMsg', 'Saved. The next chat message uses this configuration.', 'ok'); })
       .catch(function (e) { say('cfgMsg', e.message, 'error'); })
       .then(function () { $('btnSave').disabled = false; });
   });
