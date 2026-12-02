@@ -10,6 +10,7 @@ const router = express.Router();
 router.use(authenticate, authorizeBusiness);
 router.get('/config', c.getConfig);
 router.put('/config', c.saveConfig);
+router.patch('/status', c.setStatus); // AI mode ON/OFF: { business_id, is_active }
 router.post('/chat', c.chat);
 router.post('/resume', c.resume);
 router.post('/reset', c.reset);

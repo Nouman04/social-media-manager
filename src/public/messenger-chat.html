@@ -264,7 +264,8 @@
     postJson('/auth/verify-2fa', { email: $('email').value.trim(), code: code }).then(function (res) {
       $('btnVerify').disabled = false;
       if (!res.ok) { gateNote(res.body.message || 'Verification failed.', 'error'); return; }
-      auth = { token: res.body.token, user: res.body.user };
+      // Login now returns businesses at the top level (was inside user); keep both working.
+      auth = { token: res.body.token, user: Object.assign({}, res.body.user, { businesses: res.body.businesses || (res.body.user && res.body.user.businesses) || [] }) };
       try { sessionStorage.setItem('smm_auth', JSON.stringify(auth)); } catch (e) {}
       boot();
     }).catch(function (e) { $('btnVerify').disabled = false; gateNote(e.message, 'error'); });
@@ -556,5 +557,7 @@
   if (auth.token && auth.user) boot();
 })();
 </script>
+<!-- AI mode ON/OFF button (shared by the three chat pages) -->
+<script src="/public/ai-toggle.js"></script>
 </body>
 </html>

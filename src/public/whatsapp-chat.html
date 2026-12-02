@@ -164,6 +164,7 @@
   <div class="topbar">
     <span class="brand">WhatsApp Inbox</span>
     <select id="business"></select>
+    <select id="account" title="WhatsApp number this inbox sends from"></select>
     <span><span class="dot" id="wsDot"></span> <span id="wsText" style="font-size:12px">connecting…</span></span>
     <span class="grow"></span>
     <span class="who" id="who"></span>
@@ -211,6 +212,12 @@
             <option value="video">video</option>
           </select>
           <button class="ghost" id="btnSendMedia">Send file</button>
+        </div>
+        <div class="opts">
+          <label for="tplPick">Template:</label>
+          <select id="tplPick" style="width:auto;min-width:220px"><option value="">loading…</option></select>
+          <button class="ghost" id="btnSendTpl">Send template</button>
+          <span style="font-size:11px;color:var(--muted)">Use a template for the first message (outside the 24-hour window).</span>
         </div>
       </div>
     </div>
@@ -297,7 +304,8 @@
     postJson('/auth/verify-2fa', { email: $('email').value.trim(), code: code }).then(function (res) {
       $('btnVerify').disabled = false;
       if (!res.ok) { gateNote(res.body.message || 'Verification failed.', 'error'); return; }
-      auth = { token: res.body.token, user: res.body.user };
+      // Login now returns businesses at the top level (was inside user); keep both working.
+      auth = { token: res.body.token, user: Object.assign({}, res.body.user, { businesses: res.body.businesses || (res.body.user && res.body.user.businesses) || [] }) };
       try { sessionStorage.setItem('smm_auth', JSON.stringify(auth)); } catch (e) {}
       boot();
     }).catch(function (e) { $('btnVerify').disabled = false; gateNote(e.message, 'error'); });
@@ -333,8 +341,7 @@
     $('shell').className = 'shell on';
 
     connectSocket();
-    loadTemplates();
-    loadThreads();
+    loadAccounts();
   }
 
   $('business').addEventListener('change', function () {
@@ -344,6 +351,50 @@
     $('chatName').textContent = 'Select a conversation';
     $('chatSub').textContent = '';
     joinRoom();
+    loadAccounts();
+  });
+
+  // ── WhatsApp numbers of the business (a business can connect several) ──
+  var accountId = '';
+  // Query-string / body helpers so every call names the selected number.
+  function acctQ() { return accountId ? '&account_id=' + accountId : ''; }
+  function withAcct(body) { if (accountId) body.account_id = Number(accountId); return body; }
+  function resetChat() {
+    current = { conversationId: null, contact: null, name: null };
+    $('msgs').innerHTML = '';
+    $('chatName').textContent = 'Select a conversation';
+    $('chatSub').textContent = '';
+  }
+  function loadAccounts() {
+    var sel = $('account');
+    sel.innerHTML = '';
+    accountId = '';
+    api('/api/v1/whatsapp/accounts?business_id=' + businessId).then(function (res) {
+      var list = (res.ok && res.body.accounts) || [];
+      list = list.filter(function (a) { return a.is_active !== false; });
+      if (!list.length) {
+        var o = document.createElement('option');
+        o.textContent = 'No WhatsApp number connected';
+        sel.appendChild(o);
+        sel.disabled = true;
+      } else {
+        sel.disabled = list.length === 1;
+        list.forEach(function (a) {
+          var o = document.createElement('option');
+          o.value = a.id;
+          o.textContent = '+' + String(a.display_phone_number || a.phone_number_id).replace(/^\+/, '');
+          sel.appendChild(o);
+        });
+        accountId = String(list[0].id);
+      }
+      loadTemplates();
+      loadThreads();
+    });
+  }
+  $('account').addEventListener('change', function () {
+    accountId = this.value;
+    resetChat();
+    appNote('');
     loadTemplates();
     loadThreads();
   });
@@ -398,8 +449,16 @@
   }
 
   // ── templates strip ─────────────────────────────────────────────────────
-  function loadTemplates() {
-    api('/api/v1/whatsapp/templates?business_id=' + businessId + '&force_sync=false').then(function (res) {
+  var syncedOnce = {}; // business:account → already pulled from Meta this page load
+  function loadTemplates(forceSync) {
+    var key = businessId + ':' + accountId;
+    api('/api/v1/whatsapp/templates?business_id=' + businessId + '&force_sync=' + (forceSync ? 'true' : 'false') + acctQ()).then(function (res) {
+      // Nothing stored yet for this number → pull from Meta once.
+      if (res.ok && !(res.body.templates || []).length && !forceSync && !syncedOnce[key] && accountId) {
+        syncedOnce[key] = true;
+        return loadTemplates(true);
+      }
+      fillTemplatePicker(res.ok ? (res.body.templates || []) : []);
       var strip = $('templates');
       strip.querySelectorAll('.chip').forEach(function (c) { c.remove(); });
 
@@ -419,13 +478,97 @@
     });
   }
 
+  function fillTemplatePicker(list) {
+    var sel = $('tplPick');
+    sel.innerHTML = '';
+    var approved = list.filter(function (t) { return String(t.status).toUpperCase() === 'APPROVED'; });
+    var first = document.createElement('option');
+    first.value = '';
+    first.textContent = approved.length ? '— choose a template —' : 'No approved templates for this number';
+    sel.appendChild(first);
+    approved.forEach(function (t, i) {
+      var o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = t.name + ' · ' + (t.language || '') +
+        (unsupportedReason(t) ? ' · not sendable here' : templateVarCount(t) ? ' · ' + templateVarCount(t) + ' variable(s)' : '');
+      sel.appendChild(o);
+    });
+    sel._templates = approved;
+  }
+
+  function templateBody(t) {
+    var c = (t && t.components) || [];
+    var body = c.find(function (x) { return String(x.type).toUpperCase() === 'BODY'; });
+    return body ? body.text || '' : '';
+  }
+  function templateVarCount(t) { return (templateBody(t).match(/\{\{\d+\}\}/g) || []).length; }
+
+  // Send a template to `to`; vars fill {{1}}, {{2}}… in the body.
+  function sendTemplate(t, to, vars) {
+    var components = vars.length
+      ? [{ type: 'body', parameters: vars.map(function (v) { return { type: 'text', text: v }; }) }]
+      : [];
+    appNote('Sending template…');
+    return postJson('/api/v1/whatsapp/send/template', withAcct({
+      business_id: Number(businessId),
+      to: to,
+      template_name: t.name,
+      language_code: t.language || 'en_US',
+      components: components
+    }), auth.token).then(function (res) {
+      if (!res.ok) { appNote(res.body.message || 'Template send failed.', 'error'); return; }
+      appNote('Template sent.', 'ok');
+      openChat({ contact_identifier: to });
+    });
+  }
+
+  $('btnSendTpl').addEventListener('click', function () {
+    var sel = $('tplPick');
+    var t = (sel._templates || [])[Number(sel.value)];
+    if (sel.value === '' || !t) { appNote('Choose a template first.', 'error'); return; }
+    if (!current.contact) { appNote('Open a conversation (or type a number above) first.', 'error'); return; }
+    var why = unsupportedReason(t);
+    if (why) { appNote('"' + t.name + '" cannot be sent from this page: ' + why + '. Pick a text template.', 'error'); return; }
+    // Templates with variables open the dialog to fill them in; the rest go straight out.
+    if (templateVarCount(t)) { openTemplateDialog(t); return; }
+    sendTemplate(t, current.contact, []);
+  });
+
   var pendingTpl = null;
+  /**
+   * This page only fills body {{n}} variables. A template that also needs a
+   * media header, a carousel or a dynamic button would fail at Meta, so say so
+   * up front instead of sending it.
+   */
+  function unsupportedReason(t) {
+    var c = (t && t.components) || [];
+    if (c.some(function (x) { return String(x.type).toUpperCase() === 'CAROUSEL'; })) return 'it is a carousel template';
+    var head = c.find(function (x) { return String(x.type).toUpperCase() === 'HEADER'; });
+    if (head && head.format && String(head.format).toUpperCase() !== 'TEXT') {
+      var f = String(head.format).toLowerCase();
+      return 'it needs ' + (/^[aeiou]/.test(f) ? 'an ' : 'a ') + f + ' header';
+    }
+    if (head && /\{\{/.test(head.text || '')) return 'its header has a variable';
+    var buttons = (c.find(function (x) { return String(x.type).toUpperCase() === 'BUTTONS'; }) || {}).buttons || [];
+    if (buttons.some(function (b) { return /\{\{/.test(b.url || ''); })) return 'a button needs a variable';
+    return null;
+  }
+
   function openTemplateDialog(t) {
+    var why = unsupportedReason(t);
+    if (why) { appNote('"' + t.name + '" cannot be sent from this page: ' + why + '. Pick a text template.', 'error'); return; }
     pendingTpl = t;
+    var n = templateVarCount(t);
     $('tplName').textContent = 'Send "' + t.name + '"';
-    $('tplMeta').textContent = t.status + ' · ' + (t.category || '') + ' · ' + (t.language || '');
+    // Show the text so the agent sees what goes out and how many values it needs.
+    $('tplMeta').textContent = t.status + ' · ' + (t.category || '') + ' · ' + (t.language || '') +
+      ' — ' + (templateBody(t) || '(no body text)');
     $('tplTo').value = current.contact || '';
     $('tplVars').value = '';
+    $('tplVars').disabled = n === 0;
+    $('tplVars').placeholder = n === 0
+      ? 'This template has no variables'
+      : n + ' value(s) for {{1}}' + (n > 1 ? '…{{' + n + '}}' : '') + ', comma separated';
     $('tplDlg').showModal();
   }
 
@@ -434,28 +577,19 @@
     var to = digits($('tplTo').value);
     if (!to) { appNote('Enter a number to send the template to.', 'error'); return; }
 
-    var vars = $('tplVars').value.split(',').map(function (v) { return v.trim(); }).filter(Boolean);
-    var components = vars.length
-      ? [{ type: 'body', parameters: vars.map(function (v) { return { type: 'text', text: v }; }) }]
-      : [];
-
-    appNote('Sending template…');
-    postJson('/api/v1/whatsapp/send/template', {
-      business_id: Number(businessId),
-      to: to,
-      template_name: pendingTpl.name,
-      language_code: pendingTpl.language || 'en_US',
-      components: components
-    }, auth.token).then(function (res) {
-      if (!res.ok) { appNote(res.body.message || 'Template send failed.', 'error'); return; }
-      appNote('Template sent.', 'ok');
-      openChat({ contact_identifier: to });
-    });
+    // Meta rejects a template whose parameter count differs from its {{n}} count (#132000).
+    var n = templateVarCount(pendingTpl);
+    var vars = n ? $('tplVars').value.split(',').map(function (v) { return v.trim(); }).filter(Boolean) : [];
+    if (vars.length !== n) {
+      appNote('"' + pendingTpl.name + '" needs exactly ' + n + ' value(s) (you gave ' + vars.length + ').', 'error');
+      return;
+    }
+    sendTemplate(pendingTpl, to, vars);
   });
 
   // ── threads ─────────────────────────────────────────────────────────────
   function loadThreads() {
-    api('/api/v1/whatsapp/conversations?business_id=' + businessId).then(function (res) {
+    api('/api/v1/whatsapp/conversations?business_id=' + businessId + acctQ()).then(function (res) {
       var box = $('threads');
       if (!res.ok) { box.innerHTML = '<div class="empty">' + (res.body.message || 'could not load') + '</div>'; return; }
       var list = res.body.conversations || [];
@@ -507,7 +641,7 @@
       ? 'conversation_id=' + current.conversationId
       : 'contact=' + encodeURIComponent(current.contact);
 
-    api('/api/v1/whatsapp/messages?business_id=' + businessId + '&' + q).then(function (res) {
+    api('/api/v1/whatsapp/messages?business_id=' + businessId + acctQ() + '&' + q).then(function (res) {
       var box = $('msgs');
       box.innerHTML = '';
       if (!res.ok) { appNote(res.body.message || 'Could not load messages.', 'error'); return; }
@@ -536,7 +670,16 @@
       html = escapeHtml((p.text && (p.text.body || p.body)) || '');
     } else if (m.message_type === 'template') {
       var tn = (p.template && p.template.name) || 'template';
-      html = '<div class="tpl">template</div>' + escapeHtml(tn);
+      var tpl = (templates || []).find(function (t) { return t.name === tn; });
+      var params = [];
+      ((p.template && p.template.components) || []).forEach(function (c) {
+        if (String(c.type).toLowerCase() === 'body') (c.parameters || []).forEach(function (x) { params.push(x.text); });
+      });
+      var text = tpl ? templateBody(tpl).replace(/\{\{(\d+)\}\}/g, function (_, n) { return params[n - 1] != null ? params[n - 1] : '{{' + n + '}}'; }) : '';
+      var head = tpl && (tpl.components || []).find(function (x) { return String(x.type).toUpperCase() === 'HEADER' && x.text; });
+      html = '<div class="tpl">template · ' + escapeHtml(tn) + '</div>' +
+             (head ? '<strong>' + escapeHtml(head.text) + '</strong><br>' : '') +
+             (text ? escapeHtml(text) : escapeHtml(tn));
     } else {
       // Prefer our local copy (inbound downloads and outbound uploads both
       // leave one), then fall back to whatever public link was sent.
@@ -586,9 +729,9 @@
     if (!body) return;
 
     this.disabled = true;
-    postJson('/api/v1/whatsapp/send/text', {
+    postJson('/api/v1/whatsapp/send/text', withAcct({
       business_id: Number(businessId), to: current.contact, body: body
-    }, auth.token).then(function (res) {
+    }), auth.token).then(function (res) {
       $('btnSend').disabled = false;
       if (!res.ok) {
         appNote(res.body.message || 'Send failed.', 'error');
@@ -613,6 +756,7 @@
 
     var fd = new FormData();
     fd.append('business_id', businessId);
+    if (accountId) fd.append('account_id', accountId);
     fd.append('to', current.contact);
     fd.append('media_type', $('mediaType').value);
     fd.append('file', f);
@@ -640,5 +784,7 @@
   if (auth.token && auth.user) boot();
 })();
 </script>
+<!-- AI mode ON/OFF button (shared by the three chat pages) -->
+<script src="/public/ai-toggle.js"></script>
 </body>
 </html>

@@ -375,7 +375,8 @@
   $('btnVerify').addEventListener('click', function () {
     api('POST', '/auth/verify-2fa', { email: $('email').value.trim(), code: $('code').value.trim() })
       .then(function (b) {
-        auth = { token: b.token, user: b.user };
+        // Login now returns businesses at the top level (was inside user); keep both working.
+      auth = { token: b.token, user: Object.assign({}, b.user, { businesses: b.businesses || (b.user && b.user.businesses) || [] }) };
         try { sessionStorage.setItem('smm_auth', JSON.stringify(auth)); } catch (e) {}
         enterApp();
       })

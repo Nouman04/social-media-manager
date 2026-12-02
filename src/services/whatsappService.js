@@ -658,6 +658,13 @@ const whatsappService = {
           contact_name: conversation.contact_name || contactName || null,
         },
       });
+
+      // AI mode ON → the AI answers from the same number (not awaited: never delays the webhook).
+      const aiAutoReply = require('./aiAutoReply');
+      aiAutoReply.handleInbound({
+        platform: 'whatsapp', businessId: tenantId, accountId: whatsappDetail.id,
+        contactId: message.from, text: aiAutoReply.textOf.whatsapp(message),
+      });
     } catch (dbErr) {
       // wamid unique constraint may fire on duplicate delivery — safe to ignore
       if (dbErr?.name === 'SequelizeUniqueConstraintError') {

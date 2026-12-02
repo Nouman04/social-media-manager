@@ -25,6 +25,7 @@ const S = {
     is_active: Joi.boolean(),
   }),
   chat: Joi.object({ ...scope, sender_id: sender, message: Joi.string().trim().min(1).max(4000).required() }),
+  status: Joi.object({ ...scope, is_active: Joi.boolean().required() }),
   session: Joi.object({ ...scope, sender_id: sender }),
 };
 
@@ -51,6 +52,7 @@ const demo = (req, v) => ({ platform: 'demo', senderId: v.sender_id });
 module.exports = {
   getConfig: handle((req) => ai.getConfig(req.businessId)),
   saveConfig: handle((req) => ai.saveConfig(req.businessId, body(S.config, req))),
+  setStatus: handle((req) => ai.setActive(req.businessId, body(S.status, req).is_active)),
   chat: handle((req) => { const v = body(S.chat, req); return ai.chat(req.businessId, { ...demo(req, v), message: v.message }); }),
   resume: handle((req) => ai.resume(req.businessId, demo(req, body(S.session, req)))),
   reset: handle(async (req) => { await ai.resetSession(req.businessId, demo(req, body(S.session, req))); return { reset: true }; }),
