@@ -43,5 +43,23 @@ assert.strictEqual(
 
 assert.strictEqual(ai.fieldKey('Preferred date & time'), 'preferred_date_time');
 
-console.log('ai-agent: all checks passed');
-process.exit(0);
+// Resume after a handoff on a live chat: only that business + platform + customer is un-paused.
+(async () => {
+  const store = require('../src/helpers/aiSessionStore');
+  const live = { platform: 'whatsapp', businessId: 99001, senderId: '923000000001' };
+  const otherBiz = { ...live, businessId: 99002 };
+  for (const ref of [live, otherBiz]) {
+    const s = await store.load(ref);
+    await store.save({ ...s, paused: true, handoff_reason: 'wants a human' });
+  }
+  const out = await ai.resume(live.businessId, live);
+  assert.deepStrictEqual(out, { platform: 'whatsapp', sender_id: '923000000001', paused: false });
+  assert.strictEqual((await store.load(live)).paused, false);
+  assert.strictEqual((await store.load(live)).handoff_reason, undefined);
+  assert.strictEqual((await store.load(otherBiz)).paused, true, 'another business stays paused');
+  await store.reset(live);
+  await store.reset(otherBiz);
+
+  console.log('ai-agent: all checks passed');
+  process.exit(0);
+})().catch((err) => { console.error(err); process.exit(1); });
