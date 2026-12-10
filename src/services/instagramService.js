@@ -881,6 +881,13 @@ const instagramService = {
           contact_name: conversation.contact_name || null,
         },
       });
+
+      // AI mode ON → the AI answers from the same Instagram account (not awaited).
+      const aiAutoReply = require('./aiAutoReply');
+      aiAutoReply.handleInbound({
+        platform: 'instagram', businessId: tenantId, accountId: detail.id,
+        contactId: String(contactIgsid), text: aiAutoReply.textOf.instagram(event),
+      });
     } catch (dbErr) {
       // Meta retries deliveries; the unique mid makes replays a no-op.
       if (dbErr?.name === 'SequelizeUniqueConstraintError') {

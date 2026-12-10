@@ -729,6 +729,13 @@ const messengerService = {
           contact_name: conversation.contact_name || null,
         },
       });
+
+      // AI mode ON → the AI answers from the same Page (not awaited).
+      const aiAutoReply = require('./aiAutoReply');
+      aiAutoReply.handleInbound({
+        platform: 'messenger', businessId: tenantId, accountId: detail.id,
+        contactId: String(contactPsid), text: aiAutoReply.textOf.messenger(event),
+      });
     } catch (dbErr) {
       // Meta retries deliveries; the unique mid makes replays a no-op.
       if (dbErr?.name === 'SequelizeUniqueConstraintError') {

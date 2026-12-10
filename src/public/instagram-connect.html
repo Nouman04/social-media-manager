@@ -247,7 +247,8 @@
       .then(function (res) {
         $('btnVerify').disabled = false;
         if (!res.ok) { say(res.body.message || 'Verification failed.', 'error'); return; }
-        auth = { token: res.body.token, user: res.body.user };
+        // Login now returns businesses at the top level (was inside user); keep both working.
+      auth = { token: res.body.token, user: Object.assign({}, res.body.user, { businesses: res.body.businesses || (res.body.user && res.body.user.businesses) || [] }) };
         persist();
         enterConnectStep();
       })
